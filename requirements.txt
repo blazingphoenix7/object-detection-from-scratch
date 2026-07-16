@@ -1,0 +1,10 @@
+# Runtime dependencies (CPU is sufficient; trains in minutes)
+torch>=2.0
+torchvision>=0.15
+numpy>=1.24
+matplotlib>=3.7
+
+# Development (tests, linting, type-checking)
+pytest>=8
+ruff>=0.6
+mypy>=1.10
