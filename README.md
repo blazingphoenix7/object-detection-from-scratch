@@ -1,136 +1,130 @@
-# Object detection from scratch
+# object detection from scratch, on a problem I can debug
 
-A complete single-stage, **anchor-free object detector** built from first principles — backbone,
-detection head, target assignment, the IoU family, focal + CIoU loss, non-maximum suppression,
-and mean average precision, all implemented by hand. It is trained end to end **on a CPU** on
-synthetic multi-digit scenes (MNIST digits scattered across a canvas), a genuine multi-class
-detection problem — variable object count, scale variation, occlusion — that runs in minutes
-without a GPU.
+This started as an attempt to understand everything between "a CNN emits some
+numbers" and an actual detection metric. I used MNIST digits on 128x128 canvases
+because a bad assignment or decoded box is immediately visible, and a full run
+does not require a GPU.
 
-The 2D digit setting is a deliberate choice: it keeps the whole pipeline **runnable and
-debuggable locally** while the machinery is identical to a real detector. Swap the dataset for
-COCO and the head, assignment, losses, NMS, and mAP are unchanged.
+The model is a small single-stage detector with one stride-8 feature map. Each
+cell predicts objectness, a digit class, and one box. Target assignment, focal
+loss, CIoU, NMS, precision/recall matching, and AP are implemented in this repo.
 
-![Detections](outputs/01_detections.png)
+![some held-out scenes](outputs/01_detections.png)
 
----
+It is a useful detector exercise. It is not a small COCO system, and changing
+`num_classes` to 80 would not make it one.
 
-## What's implemented
+## The run checked into this repository
 
-| Area | What's here |
-| --- | --- |
-| **Data** | Procedural multi-digit scenes from MNIST with tight ink boxes + class labels |
-| **Boxes** | xywh/xyxy conversions, IoU, and **GIoU/DIoU/CIoU** from scratch |
-| **Model** | CNN backbone (stride 8) + **anchor-free** head: per-cell objectness, class, and box |
-| **Assignment** | Centre-based GT-to-cell assignment (smaller box wins collisions) |
-| **Loss** | **Focal** objectness (handles background imbalance) + cross-entropy class + **CIoU** box |
-| **Inference** | Confidence = objectness x class-prob, then **per-class NMS** |
-| **Evaluation** | **mAP** from scratch — VOC all-points AP, greedy matching, COCO 0.5:0.95 averaging |
-| **Engineering** | Typed configs, `ruff`-clean, `mypy`-clean, **26 tests**, narrated notebook |
+The saved checkpoint trained for 3,000 updates on a fixed pool of 3,000
+generated training scenes. Evaluation uses 500 newly generated canvases built
+from the MNIST test split.
 
----
+At the original confidence threshold of 0.25:
 
-## Results
+| metric | result |
+| --- | ---: |
+| mAP at IoU 0.5 | 0.8696 |
+| mean AP over IoU 0.50:0.05:0.95 | 0.7011 |
+| detections per scene | 2.54 |
 
-Trained for 3000 steps on CPU (a 1.3 M-parameter detector), evaluated on 500 held-out scenes:
+The second number is COCO-style in the sense that it averages AP across the ten
+IoU thresholds. It is **not** the official COCO evaluator: this code uses the
+VOC all-points precision envelope and does not implement COCO area ranges,
+max-detection settings, or its 101 recall samples.
 
-| Metric | Score |
-| --- | --- |
-| **mAP@0.5** | **0.870** |
-| **mAP@[.5:.95]** (COCO) | **0.701** |
+The confidence cutoff is not neutral:
 
-Per-class AP@0.5 ranges from 0.82 to 0.92 across the ten digits — no weak class.
+| confidence | detections / scene | mAP@0.5 | mean AP@.5:.95 |
+| ---: | ---: | ---: | ---: |
+| 0.10 | 2.880 | 0.8897 | 0.7136 |
+| 0.25 | 2.540 | 0.8696 | 0.7011 |
+| 0.40 | 2.348 | 0.8399 | 0.6816 |
+| 0.60 | 2.012 | 0.7577 | 0.6232 |
 
-Average precision is balanced across all ten digit classes:
+Those numbers come from `threshold_sweep.py` and the saved checkpoint, not from
+four retraining runs.
 
-![AP per class](outputs/05_ap_per_class.png)
-![Precision-recall](outputs/04_pr_curves.png)
+![ground truth and prediction](outputs/02_gt_vs_pred.png)
 
-Ground truth vs prediction:
+## Pipeline
 
-![GT vs prediction](outputs/02_gt_vs_pred.png)
+1. `DigitSceneData` resizes and places one to four MNIST digits. Boxes are tight
+   around the non-background pixels rather than the original 28x28 tile.
+2. A small CNN produces a 16x16 feature map.
+3. The cell containing a ground-truth centre becomes positive. If two centres
+   land in the same cell, the smaller box wins.
+4. Objectness uses focal BCE. Classification and `1 - CIoU` are evaluated only
+   at positive cells.
+5. At inference, objectness and the best class probability are multiplied,
+   thresholded, and passed through per-class NMS.
+6. Evaluation greedily matches predictions to unused ground truths in score
+   order and integrates the precision envelope.
 
----
+The assignment picture is the one I look at first when changing the data:
 
-## How it works
+![target assignment](outputs/06_assignment.png)
 
-**1. The data.** Each scene places 1-4 MNIST digits at random scales and positions; the ground
-truth is the tight ink box and class of each digit.
+## Where this setup cheats or loses information
 
-**2. The model.** A small CNN downsamples the 128x128 image by 8x to a 16x16 grid. Each cell
-predicts an objectness logit, a 10-way class distribution, and a box. Boxes are **anchor-free**:
-a centre offset within the cell (sigmoid) plus a log-size, decoded relative to the cell — no
-anchor boxes to tune.
+- There is one feature scale and one prediction per cell. Crowded objects can
+  collide before the loss sees them.
+- In the original 3,000-scene pool, 20 of 7,499 objects share a cell with
+  another object and are discarded by assignment.
+- 1,212 of those scenes contain overlapping tight boxes. Digits are composited
+  with pixelwise maximum, which is much cleaner than real occlusion.
+- Background is always black and there are no distractor textures.
+- The training pool is pre-generated and sampled with replacement. It is not an
+  endless stream of new scenes.
+- A single stride-8 map is forgiving for these object sizes and would be a poor
+  choice across the scale range in COCO.
+- The box decoder can predict outside the canvas. Evaluation naturally gives
+  those boxes bad IoU; it does not clip them first.
 
-**3. Target assignment.** Every GT box is assigned to the single grid cell containing its centre;
-all other cells are background. When two centres share a cell, the smaller box wins (small objects
-need the cell most).
+`inspect_scenes.py` measures the collision and overlap assumptions for a chosen
+seed instead of relying on the generator settings.
 
-![Assignment](outputs/06_assignment.png)
-
-**4. The loss.** Objectness is a dense binary problem with a huge negative/positive imbalance, so
-it uses **focal loss** normalised by the number of positives. Class (cross-entropy) and box
-(`1 - CIoU`) are computed on positive cells only.
-
-![Training curves](outputs/03_training_curves.png)
-
-**5. Inference and evaluation.** Per cell, confidence is objectness x class-probability; boxes are
-thresholded and passed through **per-class NMS**. Quality is measured with **mean average
-precision** computed from scratch: predictions are matched greedily (highest score first) to GTs by
-IoU, precision-recall is accumulated, and the area under the monotonic PR envelope is the AP.
-
----
-
-## Repository layout
+## Files I usually open
 
 ```
-object-detection-from-scratch/
-├── detector/
-│   ├── config.py       # DataConfig / ModelConfig / TrainConfig
-│   ├── data.py         # synthetic multi-digit MNIST scenes
-│   ├── boxes.py        # xywh/xyxy, IoU/GIoU/DIoU/CIoU, NMS
-│   ├── model.py        # backbone + anchor-free head, box decoding
-│   ├── target.py       # centre-based GT assignment
-│   ├── loss.py         # focal + cross-entropy + CIoU
-│   ├── decode.py       # confidence, per-class NMS -> detections
-│   ├── metrics.py      # mAP + precision-recall curves from scratch
-│   ├── training.py     # training loop
-│   └── viz.py          # every figure
-├── experiments.py      # train, evaluate mAP, render figures into outputs/
-├── notebook/           # narrated walkthrough
-├── tests/              # 26 pytest tests (incl. mAP correctness)
-└── outputs/            # figures, metrics, checkpoint
+detector/data.py       scene generation and tight ink boxes
+detector/target.py     the lossy one-cell assignment
+detector/model.py      backbone, heads, and box decoding
+detector/loss.py       focal/class/CIoU losses
+detector/decode.py     thresholding and per-class NMS
+detector/metrics.py    greedy matching and AP
+experiments.py         original train/evaluate/plot run
+inspect_scenes.py      data and assignment sanity checks
+threshold_sweep.py     reevaluate the saved checkpoint
+NOTES.md               run details and things I would change next
 ```
-
----
 
 ## Running it
 
-```bash
-pip install -r requirements.txt   # MNIST downloads automatically on first run
+I use Python 3.12 and CPU PyTorch:
 
-python experiments.py             # train + evaluate + all figures (~15-20 min CPU)
-pytest                            # 26 tests
-ruff check . && mypy detector     # lint + type-check
+```bash
+pip install -r requirements.txt
+pytest
+python inspect_scenes.py
+python threshold_sweep.py
+python experiments.py          # retrains and overwrites the main outputs
 ```
 
-The narrated notebook (`notebook/object_detection_from_scratch.ipynb`) walks through the whole
-pipeline and loads the trained checkpoint (or trains inline if absent).
+MNIST downloads into `data/` on the first run. The saved checkpoint is ignored
+by Git, while the figures and metric summaries are checked in.
 
----
+## What I would add before trying real images
 
-## Scaling to real data (COCO)
-
-Nothing here is digit-specific. To run on COCO: replace `DigitSceneData` with a COCO dataloader
-yielding `(image, boxes_xyxy, labels)`, set `num_classes=80` and a 3-channel input, and add a small
-feature-pyramid neck for multi-scale objects. The head, assignment, losses, NMS, and mAP are
-unchanged. Full-scale training wants a GPU (free Colab/Kaggle).
-
----
+This is more than a dataset swap. At minimum I would want multi-scale features,
+a less brittle assignment rule, augmentation, image normalization appropriate
+to the backbone, crowd/ignore handling, batched evaluation, and comparison
+against the official dataset evaluator. I would also stop generating every
+training sample up front.
 
 ## References
 
-- Redmon et al. *You Only Look Once: Unified, Real-Time Object Detection.* CVPR 2016.
-- Tian et al. *FCOS: Fully Convolutional One-Stage Object Detection.* ICCV 2019.
-- Lin et al. *Focal Loss for Dense Object Detection.* ICCV 2017.
-- Zheng et al. *Distance-IoU Loss: Faster and Better Learning for Bounding Box Regression.* AAAI 2020.
+- Redmon et al., *You Only Look Once* (2016)
+- Lin et al., *Focal Loss for Dense Object Detection* (2017)
+- Tian et al., *FCOS* (2019)
+- Zheng et al., *Distance-IoU Loss* (2020)
