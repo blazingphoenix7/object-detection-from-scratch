@@ -1,4 +1,4 @@
 * text=auto eol=lf
 *.png binary
 *.gif binary
-*.ipynb -text
+*.ipynb text eol=lf

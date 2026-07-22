@@ -11,6 +11,7 @@ so the notebook can load it without retraining.
 from __future__ import annotations
 
 import json
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -82,6 +83,20 @@ def main() -> None:
     preds, targets, metrics = evaluate(model, val_data, dcfg.stride)
     log(f"mAP@0.5 = {metrics['mAP@0.5']:.4f} | mAP@[.5:.95] = {metrics['mAP']:.4f}")
     (OUT / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    run_details = [
+        f"finished={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
+        f"elapsed_seconds={time.time() - t0:.1f}",
+        f"python={sys.version.split()[0]}",
+        f"torch={torch.__version__}",
+        f"data={json.dumps(asdict(dcfg), sort_keys=True)}",
+        f"model={json.dumps(asdict(mcfg), sort_keys=True)}",
+        f"training={json.dumps(asdict(TrainConfig(steps=3000)), sort_keys=True)}",
+        "validation_scenes=500",
+        "validation_seed=999",
+        "confidence=0.25",
+        "nms_iou=0.45",
+    ]
+    (OUT / "run_details.txt").write_text("\n".join(run_details) + "\n")
 
     log("rendering figures...")
     gal = rich_indices(val_data, 8)

@@ -63,6 +63,11 @@ I would not assume 0.1 remains best after adding clutter.
 Both now preserve the device of the tensors they are derived from. CPU results
 are unchanged.
 
+I also stopped generating the notebook from a Python script. It duplicated the
+README, forced the notebook into the same structure as my other experiments,
+and was more work to edit than the notebook itself. The rebuilt `.ipynb` is now
+the source.
+
 ## Next experiments
 
 - Render the 20 shared-cell scenes and decide whether to expand positives to a
