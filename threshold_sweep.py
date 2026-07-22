@@ -44,10 +44,13 @@ def evaluate_threshold(model: Detector, data: DigitSceneData, threshold: float) 
 
     metrics = compute_map(predictions, data.targets, data.cfg.num_classes, COCO_THRESHOLDS)
     n_detections = sum(int(pred.boxes.shape[0]) for pred in predictions)
+    map50 = metrics["mAP@0.5"]
+    map_all = metrics["mAP"]
+    assert isinstance(map50, float) and isinstance(map_all, float)
     return {
         "detections_per_scene": round(n_detections / len(data), 4),
-        "mAP@0.5": round(float(metrics["mAP@0.5"]), 4),
-        "mAP@[.5:.95]": round(float(metrics["mAP"]), 4),
+        "mAP@0.5": round(map50, 4),
+        "mAP@[.5:.95]": round(map_all, 4),
     }
 
 
