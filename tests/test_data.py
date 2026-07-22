@@ -1,5 +1,6 @@
 import torch
 
+from detector.boxes import box_iou
 from detector.config import DataConfig
 from detector.data import DigitSceneData
 
@@ -24,6 +25,15 @@ def test_boxes_valid_and_in_bounds():
         assert (boxes[:, 2] > boxes[:, 0]).all() and (boxes[:, 3] > boxes[:, 1]).all()
         assert boxes.min() >= 0 and boxes.max() <= CFG.image_size
         assert int(labels.min()) >= 0 and int(labels.max()) <= 9
+
+
+def test_scene_generator_respects_box_overlap_limit():
+    for boxes, _ in DATA.targets:
+        if boxes.shape[0] < 2:
+            continue
+        ious = box_iou(boxes, boxes)
+        ious.fill_diagonal_(0)
+        assert float(ious.max()) <= CFG.max_box_iou + 1e-6
 
 
 def test_batch_shapes():

@@ -70,7 +70,7 @@ def precision_recall_curve(
         order = ps.argsort(descending=True)
         pb, ps = pb[order], ps[order]
         iou_mat = box_iou(pb, gt) if gt.shape[0] > 0 else None
-        claimed = torch.zeros(gt.shape[0], dtype=torch.bool)
+        claimed = torch.zeros(gt.shape[0], dtype=torch.bool, device=gt.device)
         for k in range(pb.shape[0]):
             scores.append(float(ps[k]))
             if iou_mat is None:
@@ -116,7 +116,7 @@ def compute_map(
             pb, ps = pb[order], ps[order]
             iou_mat = box_iou(pb, gt) if gt.shape[0] > 0 else None
             for thr in iou_thresholds:
-                claimed = torch.zeros(gt.shape[0], dtype=torch.bool)
+                claimed = torch.zeros(gt.shape[0], dtype=torch.bool, device=gt.device)
                 for k in range(pb.shape[0]):
                     scores[thr][c].append(float(ps[k]))
                     if iou_mat is None:

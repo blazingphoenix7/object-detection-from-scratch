@@ -20,7 +20,7 @@ class DataConfig:
     max_digits: int = 4
     min_scale: float = 0.7  # digit side = round(28 * scale)
     max_scale: float = 2.2
-    max_center_overlap: float = 0.35  # reject a digit whose centre lands in an existing box beyond this IoU
+    max_box_iou: float = 0.35  # reject placements that overlap an existing ink box more than this
 
 
 @dataclass(frozen=True)

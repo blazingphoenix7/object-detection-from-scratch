@@ -51,7 +51,13 @@ def detect(
         mask = conf > conf_threshold
         boxes, conf, cls_id = boxes[mask], conf[mask], cls_id[mask]
         if boxes.numel() == 0:
-            results.append(Detections(torch.zeros(0, 4), torch.zeros(0), torch.zeros(0, dtype=torch.long)))
+            results.append(
+                Detections(
+                    boxes.new_empty((0, 4)),
+                    conf.new_empty((0,)),
+                    cls_id.new_empty((0,)),
+                )
+            )
             continue
 
         keep_all: list[Tensor] = []

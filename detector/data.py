@@ -57,7 +57,7 @@ def _make_scene(images: Tensor, labels: Tensor, cfg: DataConfig, g: Generator) -
             px = int(torch.randint(0, size - side + 1, (1,), generator=g))
             py = int(torch.randint(0, size - side + 1, (1,), generator=g))
             gt = torch.tensor([px + ink[0], py + ink[1], px + ink[2], py + ink[3]], dtype=torch.float32)
-            if placed.shape[0] > 0 and float(box_iou(gt[None], placed)[0].max()) > cfg.max_center_overlap:
+            if placed.shape[0] > 0 and float(box_iou(gt[None], placed)[0].max()) > cfg.max_box_iou:
                 continue
             region = canvas[py : py + side, px : px + side]
             canvas[py : py + side, px : px + side] = torch.maximum(region, resized)
